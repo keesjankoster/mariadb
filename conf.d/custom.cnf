@@ -1,0 +1,12 @@
+[mariadb]
+character-set-server = utf8mb4
+collation-server     = utf8mb4_unicode_ci
+skip-name-resolve
+
+# Size to the server: roughly 25–40% of RAM if MariaDB shares the box with apps.
+innodb_buffer_pool_size = 512M
+max_connections         = 200
+
+# Slow query log — useful when one project starts hurting the others.
+slow_query_log      = 1
+long_query_time     = 2

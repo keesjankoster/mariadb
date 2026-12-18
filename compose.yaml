@@ -1,0 +1,41 @@
+# Shared MariaDB — one per server. Each project gets its own database + user
+# (see scripts/new-project-db.sh). Not published on any host port.
+# Location on server: /home/keesjankoster/docker/compose/mariadb
+#
+# Before first start:
+#   mkdir -p secrets && openssl rand -hex 32 > secrets/mariadb_root_password
+#   chmod 600 secrets/mariadb_root_password
+
+name: mariadb
+
+services:
+  mariadb:
+    image: mariadb:11.8          # LTS release; bump deliberately, not automatically
+    container_name: mariadb      # projects connect to host "mariadb"
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mariadb_root_password
+      MARIADB_AUTO_UPGRADE: "1"  # runs mariadb-upgrade after a version bump
+    secrets:
+      - mariadb_root_password
+    volumes:
+      - ./data:/var/lib/mysql
+      - ./conf.d:/etc/mysql/conf.d:ro
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  mariadb_root_password:
+    file: ./secrets/mariadb_root_password
+
+networks:
+  database:
+    external: true
