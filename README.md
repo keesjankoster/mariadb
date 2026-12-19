@@ -14,7 +14,7 @@ internal `database` network, which has no internet access.
 |------|--------------|
 | `docker-compose.yaml` | MariaDB 11.8 (LTS), with the root password from a secret file |
 | `conf.d/custom.cnf` | utf8mb4, buffer pool size, max connections, slow query log |
-| `scripts/new-project-db.sh` | Creates a database and user for a project and prints the `.env` lines |
+| `scripts/new-project-db.sh` | Creates a database and user for a project, can import a backup into it, and prints the `.env` lines |
 | `scripts/backup.sh` | Dumps every project database to `backups/` and keeps 14 days |
 
 These stay on the server only and are git-ignored: `.env`, `secrets/`, `data/` (the
@@ -60,6 +60,27 @@ it again for the same project gives that user a new password, so update the `.en
 
 The project's containers that use the database must join the `database` network.
 
+### Starting from a backup
+
+To move a project here from another server, or to restore one, add `--import`:
+
+```bash
+~/docker/compose/mariadb/scripts/new-project-db.sh --import laravel_demo_2026-12-01_0315.sql.gz laravel-demo
+```
+
+- It takes `.sql` and `.sql.gz` files: the dumps `backup.sh` makes, or a `mariadb-dump`
+  or `mysqldump` of **one** database.
+- It refuses a dump that contains `USE` or `CREATE DATABASE`, which you get from
+  `--databases` or `--all-databases`. Such a dump would load into the database it came
+  from, not the new one.
+- It refuses to import into a database that already has tables. Add `--force` to do it
+  anyway: tables in the dump then replace the ones with the same name, and other tables stay.
+- Views, triggers and stored procedures get the project's user as their owner (`DEFINER`),
+  because the user from the old server doesn't exist here.
+- The import runs as root, so only import dumps you trust.
+- If the import stops with an error, the database is left half-filled. Fix the dump, then
+  run the command again with `--force`.
+
 ## Updating
 
 ```bash
@@ -81,12 +102,22 @@ how long dumps are kept with `KEEP_DAYS`.
 These dumps are on the same server, so they protect you against mistakes, not against
 losing the server. Copy `backups/` somewhere else too, for example with restic.
 
-Test a restore now and then:
+Test a restore now and then, into a separate test database so the live one isn't touched:
 
 ```bash
-gunzip -c backups/my_project_2026-01-01_0315.sql.gz \
-  | docker exec -i mariadb sh -c 'mariadb -uroot -p"$(cat /run/secrets/mariadb_root_password)" my_project'
+scripts/new-project-db.sh --import backups/my_project_2026-01-01_0315.sql.gz my-project-restoretest
 ```
+
+Remove the test database and its user afterwards:
+
+```bash
+docker exec -i mariadb sh -c 'mariadb -uroot -p"$(cat /run/secrets/mariadb_root_password)"' \
+  <<< "DROP DATABASE my_project_restoretest; DROP USER 'my_project_restoretest'@'%';"
+```
+
+To restore a live database, stop the project's containers first, then run the same
+command with the project's own name and `--force`. That gives the project's user a new
+password, so update the project's `.env` too.
 
 ## Connecting as an admin
 
